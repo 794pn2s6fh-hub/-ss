@@ -2,6 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-FOUNDATION_EXPORT NSDictionary<NSString *, id> *BLRequestLaunch(NSString *bundleIdentifier);
+typedef void (^BLLaunchCompletion)(NSDictionary<NSString *, id> *result);
+
+FOUNDATION_EXPORT void BLRequestLaunch(NSString *bundleIdentifier, BLLaunchCompletion completion);
 
 NS_ASSUME_NONNULL_END

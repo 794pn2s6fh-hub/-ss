@@ -6,26 +6,31 @@ struct BundleLaunchOutcome {
 }
 
 enum BundleLaunchService {
-    static func open(bundleIdentifier rawValue: String) -> BundleLaunchOutcome {
+    static func open(
+        bundleIdentifier rawValue: String,
+        completion: @escaping (BundleLaunchOutcome) -> Void
+    ) {
         let bundleIdentifier = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard isPlausibleBundleIdentifier(bundleIdentifier) else {
-            return BundleLaunchOutcome(
-                accepted: false,
-                message: "Invalid bundle identifier format. Use a reverse-DNS identifier, for example com.apple.Preferences."
+            completion(
+                BundleLaunchOutcome(
+                    accepted: false,
+                    message: "Invalid bundle identifier format. Use a reverse-DNS identifier, for example com.apple.Preferences."
+                )
             )
+            return
         }
 
-        guard let result = BLRequestLaunch(bundleIdentifier) as? [String: Any] else {
-            return BundleLaunchOutcome(
-                accepted: false,
-                message: "The LaunchServices runtime helper returned no result."
-            )
-        }
+        BLRequestLaunch(bundleIdentifier) { result in
+            let accepted = (result["accepted"] as? NSNumber)?.boolValue ?? false
+            let message = result["message"] as? String ?? "The runtime helper returned no details."
+            let outcome = BundleLaunchOutcome(accepted: accepted, message: message)
 
-        let accepted = (result["accepted"] as? NSNumber)?.boolValue ?? false
-        let message = result["message"] as? String ?? "LaunchServices returned an unknown result."
-        return BundleLaunchOutcome(accepted: accepted, message: message)
+            DispatchQueue.main.async {
+                completion(outcome)
+            }
+        }
     }
 
     private static func isPlausibleBundleIdentifier(_ value: String) -> Bool {

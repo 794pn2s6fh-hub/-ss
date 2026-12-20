@@ -146,12 +146,12 @@ struct ContentView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
 
-            Text("It calls LSApplicationWorkspace.defaultWorkspace().openApplicationWithBundleID(_:), a private LaunchServices API. It does not create a WebClip, install a profile, use Hotd0g, or request elevated entitlements.")
+            Text("It first sends a private FrontBoard Services launch request, then falls back to LaunchServices only when the FrontBoard entry point is unavailable. It does not create a WebClip or install a profile.")
                 .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.65))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("The Boolean result means LaunchServices accepted or rejected the request. It is not proof that the target app reached the foreground; iOS may still block particular system apps.")
+            Text("This is not the same context as tapping a WebClip icon on the Home Screen: that action is handled by SpringBoard. A request originating from this app may still be rejected by iOS security checks, especially for protected system apps.")
                 .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.65))
                 .fixedSize(horizontal: false, vertical: true)
@@ -223,12 +223,13 @@ struct ContentView: View {
         }
 
         isLaunching = true
-        let outcome = BundleLaunchService.open(bundleIdentifier: target)
-        logs.insert(
-            LaunchLog(bundleID: target, accepted: outcome.accepted, detail: outcome.message),
-            at: 0
-        )
-        if logs.count > 12 { logs = Array(logs.prefix(12)) }
-        isLaunching = false
+        BundleLaunchService.open(bundleIdentifier: target) { outcome in
+            logs.insert(
+                LaunchLog(bundleID: target, accepted: outcome.accepted, detail: outcome.message),
+                at: 0
+            )
+            if logs.count > 12 { logs = Array(logs.prefix(12)) }
+            isLaunching = false
+        }
     }
 }
