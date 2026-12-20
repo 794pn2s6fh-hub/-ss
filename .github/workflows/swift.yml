@@ -1,5 +1,5 @@
 
-name: Build BundleLaunchLab IPA
+name: Build Unsigned IPA
 
 on:
   workflow_dispatch:
@@ -8,105 +8,38 @@ on:
 
 jobs:
   build:
-    runs-on: xcode-27
-
-    env:
-      TEAM_ID: ${{ secrets.TEAM_ID }}
-      BUNDLE_ID: ${{ vars.BUNDLE_ID }}
-      CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
-      P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
-      PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
-      PROFILE_NAME: ${{ secrets.PROVISIONING_PROFILE_NAME }}
+    runs-on: macos-26
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Build unsigned app
         run: |
-          xcodebuild -version
-          xcodebuild -list -project BundleLaunchLab.xcodeproj
-
-      - name: Install signing certificate
-        run: |
-          CERT_PATH="$RUNNER_TEMP/certificate.p12"
-          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
-
-          echo "$CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-
-          security create-keychain -p "$P12_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$P12_PASSWORD" "$KEYCHAIN_PATH"
-
-          security import "$CERT_PATH" \
-            -P "$P12_PASSWORD" \
-            -A -t cert -f pkcs12 \
-            -k "$KEYCHAIN_PATH"
-
-          security set-key-partition-list \
-            -S apple-tool:,apple: \
-            -s -k "$P12_PASSWORD" "$KEYCHAIN_PATH"
-
-          security list-keychains -d user -s "$KEYCHAIN_PATH"
-
-      - name: Install provisioning profile
-        run: |
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-
-          PROFILE_PATH="$RUNNER_TEMP/profile.mobileprovision"
-          echo "$PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
-
-          UUID=$(/usr/libexec/PlistBuddy \
-            -c 'Print UUID' \
-            /dev/stdin < <(security cms -D -i "$PROFILE_PATH"))
-
-          cp "$PROFILE_PATH" \
-            "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
-
-      - name: Archive
-        run: |
-          xcodebuild archive \
+          xcodebuild \
             -project BundleLaunchLab.xcodeproj \
             -scheme BundleLaunchLab \
             -configuration Release \
+            -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/BundleLaunchLab.xcarchive" \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Development" \
-            DEVELOPMENT_TEAM="$TEAM_ID" \
-            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME"
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
 
-      - name: Export IPA
+      - name: Package unsigned IPA
         run: |
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key>
-            <string>development</string>
-            <key>teamID</key>
-            <string>$TEAM_ID</string>
-            <key>signingStyle</key>
-            <string>manual</string>
-            <key>provisioningProfiles</key>
-            <dict>
-              <key>$BUNDLE_ID</key>
-              <string>$PROFILE_NAME</string>
-            </dict>
-          </dict>
-          </plist>
-          EOF
+          mkdir -p Payload
 
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/BundleLaunchLab.xcarchive" \
-            -exportPath "$RUNNER_TEMP/IPA" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+          cp -R build/Build/Products/Release-iphoneos/BundleLaunchLab.app Payload/
+
+          /usr/bin/zip -r BundleLaunchLab-unsigned.ipa Payload
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: BundleLaunchLab-IPA
-          path: ${{ runner.temp }}/IPA/*.ipa
+          name: BundleLaunchLab-unsigned-IPA
+          path: BundleLaunchLab-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
